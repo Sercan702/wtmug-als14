@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <!-- Arka plan -->
+  <rect width="192" height="192" rx="36" fill="#1e3a8a"/>
+  
+  <!-- Dış çember -->
+  <circle cx="96" cy="96" r="64" fill="#ffffff" opacity="0.15"/>
+  <circle cx="96" cy="96" r="64" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.5"/>
+  
+  <!-- Pusula iğnesi - kuzey -->
+  <polygon points="96,34 109,96 96,90 83,96" fill="#dc2626"/>
+  
+  <!-- Pusula iğnesi - güney -->
+  <polygon points="96,158 83,96 96,102 109,96" fill="#ffffff"/>
+  
+  <!-- Merkez -->
+  <circle cx="96" cy="96" r="6" fill="#1e3a8a"/>
+  <circle cx="96" cy="96" r="3" fill="#ffffff"/>
+  
+  <!-- Yön harfleri -->
+  <text x="96" y="28" font-family="Arial, sans-serif" font-size="14" font-weight="bold" fill="#ffffff" text-anchor="middle">N</text>
+  <text x="96" y="172" font-family="Arial, sans-serif" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle" opacity="0.7">S</text>
+  <text x="26" y="101" font-family="Arial, sans-serif" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle" opacity="0.7">W</text>
+  <text x="166" y="101" font-family="Arial, sans-serif" font-size="12" font-weight="bold" fill="#ffffff" text-anchor="middle" opacity="0.7">E</text>
+</svg>

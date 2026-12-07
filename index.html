@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1e3a8a">
+<title>Tour Group Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<!-- Leaflet (Harita) -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- PeerJS (WebRTC P2P) -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+
+<!-- QR Kod Okuma -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<!-- QR Kod Üretme -->
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+
+<style>
+* { margin:0; padding:0; box-sizing:border-box; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
+html, body { height:100%; overflow:hidden; }
+body { background:#f0f4f8; color:#1a202c; }
+
+/* Ekranlar */
+.screen { display:none; position:fixed; inset:0; overflow-y:auto; }
+.screen.active { display:block; }
+
+/* Ortak */
+.container { max-width:480px; margin:0 auto; padding:20px; }
+.card { background:#fff; border-radius:16px; padding:20px; box-shadow:0 4px 20px rgba(0,0,0,0.08); margin-bottom:16px; }
+h1 { font-size:1.6rem; color:#1e3a8a; margin-bottom:8px; }
+h2 { font-size:1.2rem; color:#1e40af; margin-bottom:12px; }
+p.subtitle { color:#64748b; font-size:0.9rem; margin-bottom:16px; }
+
+/* Butonlar */
+.btn { display:block; width:100%; padding:14px; border:none; border-radius:10px; font-size:1rem; font-weight:600; cursor:pointer; margin-bottom:10px; transition:transform 0.1s, opacity 0.2s; }
+.btn:active { transform:scale(0.97); }
+.btn-primary { background:#1e3a8a; color:#fff; }
+.btn-secondary { background:#e2e8f0; color:#1e3a8a; }
+.btn-danger { background:#dc2626; color:#fff; }
+.btn-success { background:#16a34a; color:#fff; }
+.btn-small { padding:8px 12px; font-size:0.85rem; width:auto; display:inline-block; }
+
+/* Input */
+input[type="text"], input[type="tel"], input[type="number"] { width:100%; padding:12px; border:2px solid #cbd5e1; border-radius:10px; font-size:1rem; margin-bottom:10px; }
+input:focus { outline:none; border-color:#1e3a8a; }
+
+/* Top Bar */
+.topbar { position:fixed; top:0; left:0; right:0; height:56px; background:#1e3a8a; color:#fff; display:flex; align-items:center; justify-content:space-between; padding:0 16px; z-index:1000; box-shadow:0 2px 8px rgba(0,0,0,0.2); }
+.topbar .title { font-weight:600; font-size:1rem; }
+.topbar .roomcode { font-size:0.75rem; background:rgba(255,255,255,0.2); padding:4px 10px; border-radius:6px; font-family:monospace; }
+
+/* Harita */
+#map { position:fixed; top:56px; left:0; right:0; bottom:60px; z-index:1; }
+
+/* Alt Bar */
+.bottombar { position:fixed; bottom:0; left:0; right:0; height:60px; background:#fff; display:flex; border-top:1px solid #e2e8f0; z-index:1000; }
+.bottombar button { flex:1; border:none; background:transparent; font-size:0.7rem; color:#475569; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; cursor:pointer; }
+.bottombar button .icon { font-size:1.3rem; }
+.bottombar button:active { background:#f1f5f9; }
+
+/* Durum badge */
+.status-badge { position:fixed; top:64px; left:16px; background:rgba(255,255,255,0.95); padding:6px 12px; border-radius:8px; font-size:0.75rem; font-weight:600; z-index:999; box-shadow:0 2px 8px rgba(0,0,0,0.1); }
+.status-badge.connected { color:#16a34a; }
+.status-badge.disconnected { color:#dc2626; }
+.status-badge.waiting { color:#f59e0b; }
+
+/* Mesafe kutusu */
+.distance-box { position:fixed; top:64px; right:16px; background:rgba(30,58,138,0.95); color:#fff; padding:10px 14px; border-radius:10px; z-index:999; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,0.2); }
+.distance-box .label { font-size:0.65rem; opacity:0.8; text-transform:uppercase; }
+.distance-box .value { font-size:1.1rem; font-weight:700; font-family:monospace; }
+.distance-box.alert { background:rgba(220,38,38,0.95); animation:pulse 1s infinite; }
+@keyframes pulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.05);} }
+
+/* Uyarı bandı */
+.alert-banner { position:fixed; top:56px; left:0; right:0; background:#dc2626; color:#fff; text-align:center; padding:10px; font-weight:600; font-size:0.9rem; z-index:998; display:none; }
+.alert-banner.show { display:block; }
+
+/* Modal */
+.modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:2000; display:none; align-items:center; justify-content:center; padding:20px; }
+.modal-overlay.active { display:flex; }
+.modal-content { background:#fff; border-radius:16px; padding:20px; max-width:400px; width:100%; max-height:90vh; overflow-y:auto; }
+.modal-content h3 { color:#1e3a8a; margin-bottom:12px; }
+#qr-canvas-container { display:flex; justify-content:center; margin:16px 0; }
+#qr-reader { width:100%; }
+
+/* Bottom Sheet */
+.bottom-sheet { position:fixed; left:0; right:0; bottom:0; background:#fff; border-radius:20px 20px 0 0; z-index:2000; transform:translateY(100%); transition:transform 0.3s; max-height:75vh; display:flex; flex-direction:column; box-shadow:0 -4px 20px rgba(0,0,0,0.2); }
+.bottom-sheet.active { transform:translateY(0); }
+.bottom-sheet .sheet-header { padding:16px; border-bottom:1px solid #e2e8f0; display:flex; align-items:center; justify-content:space-between; }
+.bottom-sheet .sheet-header h3 { color:#1e3a8a; font-size:1.1rem; }
+.bottom-sheet .sheet-body { flex:1; overflow-y:auto; padding:16px; }
+
+/* Chat */
+.chat-messages { display:flex; flex-direction:column; gap:8px; margin-bottom:12px; min-height:200px; }
+.chat-msg { max-width:80%; padding:8px 12px; border-radius:12px; font-size:0.9rem; word-wrap:break-word; }
+.chat-msg.mine { align-self:flex-end; background:#1e3a8a; color:#fff; border-bottom-right-radius:2px; }
+.chat-msg.theirs { align-self:flex-start; background:#e2e8f0; color:#1a202c; border-bottom-left-radius:2px; }
+.chat-msg .sender { font-size:0.65rem; opacity:0.7; margin-bottom:2px; display:block; }
+.chat-input-row { display:flex; gap:8px; }
+.chat-input-row input { flex:1; margin-bottom:0; }
+.chat-input-row button { padding:12px 16px; border:none; border-radius:10px; background:#1e3a8a; color:#fff; font-weight:600; cursor:pointer; }
+
+/* Turist listesi */
+.tourist-item { display:flex; align-items:center; justify-content:space-between; padding:12px; border-bottom:1px solid #e2e8f0; cursor:pointer; }
+.tourist-item:active { background:#f1f5f9; }
+.tourist-item .nick { font-weight:600; color:#1e3a8a; }
+.tourist-item .dist { font-size:0.8rem; color:#64748b; font-family:monospace; }
+
+/* Form */
+.form-group { margin-bottom:12px; }
+.form-group label { display:block; font-size:0.85rem; font-weight:600; color:#475569; margin-bottom:4px; }
+
+/* Rol seçimi */
+.role-options { display:flex; flex-direction:column; gap:12px; }
+.role-card { background:#fff; border:2px solid #e2e8f0; border-radius:16px; padding:24px; text-align:center; cursor:pointer; transition:all 0.2s; }
+.role-card:active { border-color:#1e3a8a; background:#eff6ff; transform:scale(0.98); }
+.role-card .emoji { font-size:2.5rem; display:block; margin-bottom:8px; }
+.role-card .name { font-size:1.1rem; font-weight:700; color:#1e3a8a; }
+.role-card .desc { font-size:0.8rem; color:#64748b; margin-top:4px; }
+
+/* Dil seçici */
+.lang-switcher { position:fixed; top:12px; right:12px; z-index:3000; }
+.lang-switcher select { padding:6px 10px; border-radius:8px; border:1px solid #cbd5e1; background:#fff; font-size:0.8rem; }
+
+/* Toast */
+.toast { position:fixed; bottom:80px; left:50%; transform:translateX(-50%) translateY(100px); background:#1a202c; color:#fff; padding:12px 20px; border-radius:10px; font-size:0.9rem; z-index:3000; opacity:0; transition:all 0.3s; max-width:90%; }
+.toast.show { transform:translateX(-50%) translateY(0); opacity:1; }
+
+/* Uyarı mesafesi */
+.warn-distance-row { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+.warn-distance-row input { margin-bottom:0; flex:1; }
+.warn-distance-row span { font-size:0.8rem; color:#64748b; }
+</style>
+</head>
+<body>
+
+<!-- Dil Seçici -->
+<div class="lang-switcher">
+  <select id="langSelect" onchange="changeLanguage(this.value)">
+    <option value="en">EN</option>
+    <option value="tr">TR</option>
+  </select>
+</div>
+
+<!-- EKRAN 1: Rol Seçimi -->
+<div id="screen-role" class="screen active">
+  <div class="container" style="padding-top:60px;">
+    <h1 data-i18n="appTitle">Tour Group Tracker</h1>
+    <p class="subtitle" data-i18n="chooseRole">Choose your role to start</p>
+    <div class="role-options">
+      <div class="role-card" onclick="selectRole('guide')">
+        <span class="emoji">🧭</span>
+        <span class="name" data-i18n="roleGuide">I'm a Guide</span>
+        <span class="desc" data-i18n="roleGuideDesc">Create a room and manage your group</span>
+      </div>
+      <div class="role-card" onclick="selectRole('tourist')">
+        <span class="emoji">🧳</span>
+        <span class="name" data-i18n="roleTourist">I'm a Tourist</span>
+        <span class="desc" data-i18n="roleTouristDesc">Join your guide's room</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- EKRAN 2: Rehber Oda Kodu -->
+<div id="screen-guide-setup" class="screen">
+  <div class="container" style="padding-top:60px;">
+    <h1 data-i18n="yourRoom">Your Room Code</h1>
+    <p class="subtitle" data-i18n="shareCode">Share this code with your tourists</p>
+    <div class="card" style="text-align:center;">
+      <div id="roomCodeDisplay" style="font-size:3rem; font-weight:800; color:#1e3a8a; letter-spacing:8px; font-family:monospace; margin:16px 0;">----</div>
+      <div id="qr-canvas-container"></div>
+      <button class="btn btn-success" onclick="startGuideMap()" data-i18n="startTour">Start Tour</button>
+    </div>
+  </div>
+</div>
+
+<!-- EKRAN 3: Turist Katılma -->
+<div id="screen-tourist-setup" class="screen">
+  <div class="container" style="padding-top:60px;">
+    <h1 data-i18n="joinTour">Join Tour</h1>
+    <p class="subtitle" data-i18n="enterCode">Enter the 4-digit code or scan QR</p>
+    <div class="card">
+      <input type="text" id="joinCodeInput" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="----" style="text-align:center; font-size:2rem; letter-spacing:8px; font-family:monospace;">
+      <button class="btn btn-primary" onclick="joinWithCode()" data-i18n="join">Join</button>
+      <button class="btn btn-secondary" onclick="openQrScanner()" data-i18n="scanQr">📷 Scan QR Code</button>
+      <div id="qr-reader" style="display:none; margin-top:12px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- EKRAN 4: Harita -->
+<div id="screen-map" class="screen">
+  <div class="topbar">
+    <span class="title" id="mapTitle">Map</span>
+    <span class="roomcode" id="roomCodeTop">----</span>
+  </div>
+  <div id="map"></div>
+  <div id="statusBadge" class="status-badge connected">● Connected</div>
+  <div id="distanceBox" class="distance-box" style="display:none;">
+    <div class="label" data-i18n="distance">Distance</div>
+    <div class="value" id="distanceValue">-- m</div>
+  </div>
+  <div id="alertBanner" class="alert-banner"></div>
+  <div class="bottombar" id="bottombar">
+    <button onclick="openChat()"><span class="icon">💬</span><span data-i18n="chat">Chat</span></button>
+    <button id="btnProfile" onclick="openProfile()" style="display:none;"><span class="icon">👤</span><span data-i18n="profile">Profile</span></button>
+    <button id="btnTourists" onclick="openTouristList()" style="display:none;"><span class="icon">👥</span><span data-i18n="tourists">Tourists</span></button>
+    <button id="btnWarn" onclick="openWarnSettings()" style="display:none;"><span class="icon">⚙️</span><span data-i18n="settings">Settings</span></button>
+  </div>
+</div>
+
+<!-- QR Modal -->
+<div class="modal-overlay" id="qrModal">
+  <div class="modal-content">
+    <h3 data-i18n="scanToJoin">Scan to Join</h3>
+    <div id="qr-modal-container" style="display:flex; justify-content:center;"></div>
+    <p style="text-align:center; font-family:monospace; font-size:1.5rem; letter-spacing:6px; color:#1e3a8a; margin:12px 0;" id="qrModalCode">----</p>
+    <button class="btn btn-secondary" onclick="closeQrModal()" data-i18n="close">Close</button>
+  </div>
+</div>
+
+<!-- Chat Bottom Sheet -->
+<div class="bottom-sheet" id="chatSheet">
+  <div class="sheet-header">
+    <h3 data-i18n="chat">Chat</h3>
+    <button class="btn-small btn-secondary" onclick="closeChat()">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="chat-messages" id="chatMessages"></div>
+    <div class="chat-input-row">
+      <input type="text" id="chatInput" placeholder="Message..." data-i18n="typeMessage">
+      <button onclick="sendChat()" data-i18n="send">Send</button>
+    </div>
+  </div>
+</div>
+
+<!-- Profil Bottom Sheet -->
+<div class="bottom-sheet" id="profileSheet">
+  <div class="sheet-header">
+    <h3 data-i18n="myProfile">My Profile</h3>
+    <button class="btn-small btn-secondary" onclick="closeProfile()">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="form-group">
+      <label data-i18n="firstName">First Name</label>
+      <input type="text" id="profFirstName">
+    </div>
+    <div class="form-group">
+      <label data-i18n="lastName">Last Name</label>
+      <input type="text" id="profLastName">
+    </div>
+    <div class="form-group">
+      <label data-i18n="phone">Phone</label>
+      <input type="tel" id="profPhone">
+    </div>
+    <button class="btn btn-primary" onclick="saveProfile()" data-i18n="save">Save</button>
+  </div>
+</div>
+
+<!-- Turist Listesi Bottom Sheet (Rehber) -->
+<div class="bottom-sheet" id="touristSheet">
+  <div class="sheet-header">
+    <h3 data-i18n="tourists">Tourists</h3>
+    <button class="btn-small btn-secondary" onclick="closeTouristList()">✕</button>
+  </div>
+  <div class="sheet-body" id="touristListBody"></div>
+</div>
+
+<!-- Turist Detay Bottom Sheet (Rehber) -->
+<div class="bottom-sheet" id="touristDetailSheet">
+  <div class="sheet-header">
+    <h3 id="touristDetailTitle">Tourist</h3>
+    <button class="btn-small btn-secondary" onclick="closeTouristDetail()">✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="form-group"><label data-i18n="firstName">First Name</label><div id="detailFirstName" style="padding:8px; background:#f1f5f9; border-radius:8px;">-</div></div>
+    <div class="form-group"><label data-i18n="lastName">Last Name</label><div id="detailLastName" style="padding:8px; background:#f1f5f9; border-radius:8px;">-</div></div>
+    <div class="form-group"><label data-i18n="phone">Phone</label><div id="detailPhone" style="padding:8px; background:#f1f5f9; border-radius:8px;">-</div></div>
+    <button class="btn btn-primary" onclick="chatWithTourist()" data-i18n="sendMessage">Send Message</button>
+  </div>
+</div>
+
+<!-- Uyarı Ayarları Bottom Sheet (Rehber) -->
+<div class="bottom-sheet" id="warnSheet">
+  <div class="sheet-header">
+    <h3 data-i18n="warnSettings">Warning Settings</h3>
+    <button class="btn-small btn-secondary" onclick="closeWarnSettings()">✕</button>
+  </div>
+  <div class="sheet-body">
+    <p class="subtitle" data-i18n="warnDesc">Set distance threshold (meters).</p>
+    <div class="warn-distance-row">
+      <input type="number" id="warnDistanceInput" min="10" value="100">
+      <span data-i18n="meters">meters</span>
+    </div>
+    <button class="btn btn-primary" onclick="saveWarnDistance()" data-i18n="save">Save</button>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   GLOBAL STATE
+============================================================ */
+const state = {
+  role: null,
+  roomCode: null,
+  myPeerId: null,
+  myNick: null,
+  peer: null,
+  connections: {},
+  touristProfiles: {},
+  touristNicks: {},
+  touristDeviceIds: {},
+  guideNick: null,
+  touristPositions: {},
+  myPosition: null,
+  guidePosition: null,
+  map: null,
+  markers: {},
+  myMarker: null,
+  warnDistance: 100,
+  audioCtx: null,
+  alertActive: false,
+  alertInterval: null,
+  reconnectTimer: null,
+  guidePeerId: null,
+  chatHistory: [],
+  lang: localStorage.getItem('lang') || 'en',
+  isReconnecting: false,
+  mapCenteredOnce: false,
+  positionWatchId: null,
+  positionSendInterval: null,
+  _selectedTouristPeerId: null,
+  _scanSession: null
+};
+
+/* ============================================================
+   i18n
+============================================================ */
+const translations = {
+  en: {
+    appTitle: "Tour Group Tracker",
+    chooseRole: "Choose your role to start",
+    roleGuide: "I'm a Guide",
+    roleGuideDesc: "Create a room and manage your group",
+    roleTourist: "I'm a Tourist",
+    roleTouristDesc: "Join your guide's room",
+    yourRoom: "Your Room Code",
+    shareCode: "Share this code with your tourists",
+    startTour: "Start Tour",
+    joinTour: "Join Tour",
+    enterCode: "Enter the 4-digit code or scan QR",
+    join: "Join",
+    scanQr: "📷 Scan QR Code",
+    chat: "Chat",
+    profile: "Profile",
+    tourists: "Tourists",
+    settings: "Settings",
+    distance: "Distance",
+    myProfile: "My Profile",
+    firstName: "First Name",
+    lastName: "Last Name",
+    phone: "Phone",
+    save: "Save",
+    send: "Send",
+    typeMessage: "Message...",
+    sendMessage: "Send Message",
+    warnSettings: "Warning Settings",
+    warnDesc: "Set distance threshold (meters).",
+    meters: "meters",
+    noTourists: "No tourists connected yet",
+    scanToJoin: "Scan to Join",
+    close: "Close",
+    connected: "Connected",
+    disconnected: "Connection lost, waiting...",
+    waiting: "Waiting for guide...",
+    reconnecting: "Reconnecting...",
+    joined: "Joined as ",
+    invalidCode: "Invalid code. Please enter 4 digits.",
+    profileSaved: "Profile saved!",
+    warnSaved: "Warning distance saved!",
+    alertFar: "You are too far from the guide!",
+    alertTouristFar: "Tourist too far: ",
+    touristLeft: "Tourist left: ",
+    newMessage: "New message from ",
+    guideLabel: "Guide",
+    touristLabel: "Tourist",
+    you: "You",
+    connecting: "Connecting...",
+    guideConnected: "Guide connected!",
+    touristConnected: "Tourist connected: ",
+    locationDenied: "Location permission denied. Please enable to use tracking.",
+    connectionFailed: "Could not reach guide. Retrying...",
+    cameraError: "Camera error: ",
+    peerInitFailed: "Connection server unreachable. Check internet."
+  },
+  tr: {
+    appTitle: "Tur Kafile Takip",
+    chooseRole: "Başlamak için rolünüzü seçin",
+    roleGuide: "Rehberim",
+    roleGuideDesc: "Oda oluşturun ve grubunuzu yönetin",
+    roleTourist: "Turistim",
+    roleTouristDesc: "Rehberinizin odasına katılın",
+    yourRoom: "Oda Kodunuz",
+    shareCode: "Bu kodu turistlerinizle paylaşın",
+    startTour: "Turu Başlat",
+    joinTour: "Tura Katıl",
+    enterCode: "4 haneli kodu girin veya QR okutun",
+    join: "Katıl",
+    scanQr: "📷 QR Kod Okut",
+    chat: "Sohbet",
+    profile: "Profilim",
+    tourists: "Turistler",
+    settings: "Ayarlar",
+    distance: "Mesafe",
+    myProfile: "Profilim",
+    firstName: "Ad",
+    lastName: "Soyad",
+    phone: "Telefon",
+    save: "Kaydet",
+    send: "Gönder",
+    typeMessage: "Mesaj...",
+    sendMessage: "Mesaj Gönder",
+    warnSettings: "Uyarı Ayarları",
+    warnDesc: "Uyarma mesafesini (metre) belirleyin.",
+    meters: "metre",
+    noTourists: "Henüz bağlı turist yok",
+    scanToJoin: "Katılmak için Okutun",
+    close: "Kapat",
+    connected: "Bağlı",
+    disconnected: "Bağlantı koptu, bekleniyor...",
+    waiting: "Rehber bekleniyor...",
+    reconnecting: "Yeniden bağlanılıyor...",
+    joined: "Katıldınız: ",
+    invalidCode: "Geçersiz kod. 4 hane girin.",
+    profileSaved: "Profil kaydedildi!",
+    warnSaved: "Uyarı mesafesi kaydedildi!",
+    alertFar: "Rehberden çok uzaktasınız!",
+    alertTouristFar: "Turist çok uzakta: ",
+    touristLeft: "Turist ayrıldı: ",
+    newMessage: "Yeni mesaj: ",
+    guideLabel: "Rehber",
+    touristLabel: "Turist",
+    you: "Siz",
+    connecting: "Bağlanıyor...",
+    guideConnected: "Rehber bağlandı!",
+    touristConnected: "Turist bağlandı: ",
+    locationDenied: "Konum izni reddedildi. Takip için lütfen etkinleştirin.",
+    connectionFailed: "Rehbere ulaşılamadı. Tekrar deneniyor...",
+    cameraError: "Kamera hatası: ",
+    peerInitFailed: "Bağlantı sunucusuna ulaşılamıyor. İnterneti kontrol edin."
+  }
+};
+
+function t(key) { return translations[state.lang][key] || key; }
+
+function applyTranslations() {
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    el.textContent = t(el.getAttribute('data-i18n'));
+  });
+  document.getElementById('langSelect').value = state.lang;
+}
+
+function changeLanguage(lang) {
+  state.lang = lang;
+  localStorage.setItem('lang', lang);
+  applyTranslations();
+  const badge = document.getElementById('statusBadge');
+  if (badge.classList.contains('connected')) updateStatusBadge('connected');
+  else if (badge.classList.contains('waiting')) updateStatusBadge('waiting');
+  else updateStatusBadge('disconnected');
+  if (state.role === 'guide') refreshTouristList();
+}
+
+/* ============================================================
+   YARDIMCILAR
+============================================================ */
+async function showScreen(id) {
+  // QR tarayıcı açıksa durdur
+  if (state._scanSession) {
+    try { await state._scanSession.stop(); } catch(e) {}
+    state._scanSession = null;
+    const reader = document.getElementById('qr-reader');
+    if (reader) reader.style.display = 'none';
+  }
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function toast(msg, duration = 2500) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+function beep() {
+  if (!state.audioCtx) return;
+  try {
+    if (state.audioCtx.state === 'suspended') state.audioCtx.resume();
+    const osc = state.audioCtx.createOscillator();
+    const gain = state.audioCtx.createGain();
+    osc.connect(gain); gain.connect(state.audioCtx.destination);
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.3, state.audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.4);
+    osc.start(); osc.stop(state.audioCtx.currentTime + 0.4);
+  } catch(e) { console.warn('Beep error', e); }
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000, toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function formatDistance(m) { return m < 1000 ? Math.round(m) + ' m' : (m/1000).toFixed(2) + ' km'; }
+
+function randomNick() {
+  const adj = ['Blue','Red','Green','Yellow','Purple','Orange','Silver','Golden','Swift','Brave','Calm','Bright','Happy','Sunny','Star'];
+  const ani = ['Fox','Bear','Eagle','Wolf','Lion','Tiger','Panda','Koala','Dolphin','Falcon','Hawk','Owl','Deer','Rabbit','Otter'];
+  return adj[Math.floor(Math.random()*adj.length)] + ' ' + ani[Math.floor(Math.random()*ani.length)];
+}
+
+function generateRoomCode() { return String(Math.floor(1000 + Math.random() * 9000)); }
+
+function getDeviceId() {
+  let id = localStorage.getItem('deviceId');
+  if (!id) {
+    id = 'dev-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    localStorage.setItem('deviceId', id);
+  }
+  return id;
+}
+
+/* ============================================================
+   ROL SEÇİMİ
+============================================================ */
+function selectRole(role) {
+  state.role = role;
+  try { state.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+  if (role === 'guide') initGuide(); else initTourist();
+}
+
+/* ============================================================
+   REHBER
+============================================================ */
+function initGuide() {
+  state.roomCode = generateRoomCode();
+  state.myPeerId = 'guide-' + state.roomCode;
+  state.myNick = t('guideLabel');
+  showScreen('screen-guide-setup');
+  document.getElementById('roomCodeDisplay').textContent = state.roomCode;
+  const qrContainer = document.getElementById('qr-canvas-container');
+  qrContainer.innerHTML = '';
+  new QRCode(qrContainer, {
+    text: state.roomCode,
+    width: 200,
+    height: 200,
+    colorDark: '#1e3a8a',
+    colorLight: '#ffffff',
+    correctLevel: QRCode.CorrectLevel.H
+  });
+  startGuidePeer();
+}
+
+function startGuidePeer(retryCount = 0) {
+  if (state.peer) { try { state.peer.destroy(); } catch(e) {} }
+  state.peer = new Peer(state.myPeerId, { debug: 1 });
+
+  state.peer.on('open', () => updateStatusBadge('connected'));
+  state.peer.on('connection', handleIncomingConnection);
+
+  state.peer.on('error', (err) => {
+    console.error('Peer error', err);
+    if (err.type === 'unavailable-id') {
+      if (retryCount >= 3) { toast(t('peerInitFailed')); return; }
+      state.roomCode = generateRoomCode();
+      state.myPeerId = 'guide-' + state.roomCode;
+      document.getElementById('roomCodeDisplay').textContent = state.roomCode;
+      startGuidePeer(retryCount + 1);
+    } else if (err.type === 'network' || err.type === 'disconnected' || err.type === 'server-error') {
+      updateStatusBadge('disconnected');
+      setTimeout(() => { if (state.role === 'guide') startGuidePeer(retryCount); }, 3000);
+    }
+  });
+
+  state.peer.on('disconnected', () => {
+    updateStatusBadge('disconnected');
+    try { state.peer.reconnect(); } catch(e) {}
+  });
+}
+
+function startGuideMap() {
+  localStorage.setItem('role', 'guide');
+  localStorage.setItem('roomCode', state.roomCode);
+  showScreen('screen-map');
+  document.getElementById('roomCodeTop').textContent = state.roomCode;
+  document.getElementById('btnTourists').style.display = 'flex';
+  document.getElementById('btnWarn').style.display = 'flex';
+  initMap();
+  startLocationTracking();
+  const savedWarn = localStorage.getItem('warnDistance');
+  if (savedWarn) state.warnDistance = parseInt(savedWarn);
+}
+
+/* ============================================================
+   TURİST
+============================================================ */
+function initTourist() {
+  showScreen('screen-tourist-setup');
+  const savedRoom = localStorage.getItem('touristRoomCode');
+  const savedNick = localStorage.getItem('touristNick');
+  if (savedRoom && savedNick) {
+    state.roomCode = savedRoom;
+    state.myNick = savedNick;
+    attemptTouristReconnect();
+  }
+}
+
+function joinWithCode() {
+  const code = document.getElementById('joinCodeInput').value.trim();
+  if (!/^\d{4}$/.test(code)) { toast(t('invalidCode')); return; }
+  state.roomCode = code;
+  state.myNick = randomNick();
+  state.myPeerId = 'tourist-' + Date.now() + '-' + Math.floor(Math.random()*1000);
+  state.guidePeerId = 'guide-' + code;
+  localStorage.setItem('role', 'tourist');
+  localStorage.setItem('touristRoomCode', code);
+  localStorage.setItem('touristNick', state.myNick);
+  connectToGuide();
+  showScreen('screen-map');
+  document.getElementById('roomCodeTop').textContent = code;
+  document.getElementById('btnProfile').style.display = 'flex';
+  document.getElementById('distanceBox').style.display = 'block';
+  initMap();
+  startLocationTracking();
+}
+
+function connectToGuide() {
+  if (state.peer) { try { state.peer.destroy(); } catch(e) {} }
+  state.peer = new Peer(state.myPeerId, { debug: 1 });
+
+  state.peer.on('open', () => {
+    const conn = state.peer.connect(state.guidePeerId, { reliable: true });
+    const timeout = setTimeout(() => {
+      updateStatusBadge('waiting');
+      if (state.role === 'tourist') scheduleTouristReconnect();
+    }, 10000);
+    conn.on('open', () => clearTimeout(timeout));
+    handleOutgoingConnection(conn, true);
+  });
+
+  state.peer.on('error', (err) => {
+    console.error('Peer error', err);
+    updateStatusBadge('waiting');
+    if (state.role === 'tourist') scheduleTouristReconnect();
+  });
+
+  state.peer.on('disconnected', () => {
+    updateStatusBadge('waiting');
+    if (state.role === 'tourist') scheduleTouristReconnect();
+  });
+}
+
+function attemptTouristReconnect() {
+  updateStatusBadge('waiting');
+  state.myPeerId = 'tourist-' + Date.now() + '-' + Math.floor(Math.random()*1000);
+  state.guidePeerId = 'guide-' + state.roomCode;
+  connectToGuide();
+  showScreen('screen-map');
+  document.getElementById('roomCodeTop').textContent = state.roomCode;
+  document.getElementById('btnProfile').style.display = 'flex';
+  document.getElementById('distanceBox').style.display = 'block';
+  initMap();
+  startLocationTracking();
+  scheduleTouristReconnect();
+}
+
+function scheduleTouristReconnect() {
+  if (state.reconnectTimer) return;
+  state.isReconnecting = true;
+  updateStatusBadge('waiting');
+  document.getElementById('statusBadge').textContent = '● ' + t('disconnected');
+  state.reconnectTimer = setInterval(() => {
+    console.log('Tourist reconnect attempt...');
+    if (state.peer) { try { state.peer.destroy(); } catch(e) {} }
+    state.myPeerId = 'tourist-' + Date.now() + '-' + Math.floor(Math.random()*1000);
+    connectToGuide();
+  }, 5000);
+}
+
+function clearReconnectTimer() {
+  if (state.reconnectTimer) {
+    clearInterval(state.reconnectTimer);
+    state.reconnectTimer = null;
+  }
+  state.isReconnecting = false;
+}
+
+/* ============================================================
+   BAĞLANTI YÖNETİMİ
+============================================================ */
+function handleIncomingConnection(conn) {
+  conn.on('open', () => {
+    state.connections[conn.peer] = conn;
+
+    // Rumuz ata (önce deviceId ile eşleşen varsa al)
+    if (!state.touristNicks[conn.peer]) {
+      state.touristNicks[conn.peer] = randomNick();
+    }
+
+    conn.send({
+      type: 'welcome',
+      nick: state.touristNicks[conn.peer],
+      guideNick: t('guideLabel'),
+      warnDistance: state.warnDistance
+    });
+
+    toast(t('touristConnected') + state.touristNicks[conn.peer]);
+    updateStatusBadge('connected');
+    refreshTouristList();
+
+    if (state.map) addTouristMarker(conn.peer, state.touristNicks[conn.peer]);
+  });
+
+  conn.on('data', (data) => handleData(conn.peer, data));
+
+  conn.on('close', () => {
+    const nick = state.touristNicks[conn.peer] || conn.peer;
+    delete state.connections[conn.peer];
+    delete state.touristPositions[conn.peer];
+    delete state.touristProfiles[conn.peer];
+    if (state.markers[conn.peer]) { state.map.removeLayer(state.markers[conn.peer]); delete state.markers[conn.peer]; }
+    delete state.touristNicks[conn.peer];
+    toast(t('touristLeft') + nick);
+    refreshTouristList();
+  });
+
+  conn.on('error', (err) => console.error('Conn error', err));
+}
+
+function handleOutgoingConnection(conn, isToGuide) {
+  conn.on('open', () => {
+    state.connections[conn.peer] = conn;
+    clearReconnectTimer();
+    updateStatusBadge('connected');
+    if (isToGuide) {
+      conn.send({
+        type: 'hello',
+        nick: state.myNick,
+        profile: getMyProfile(),
+        deviceId: getDeviceId()
+      });
+      toast(t('guideConnected'));
+    }
+  });
+
+  conn.on('data', (data) => handleData(conn.peer, data));
+
+  conn.on('close', () => {
+    updateStatusBadge('waiting');
+    if (state.role === 'tourist') scheduleTouristReconnect();
+  });
+
+  conn.on('error', (err) => {
+    console.error('Conn error', err);
+    if (state.role === 'tourist') scheduleTouristReconnect();
+  });
+}
+
+function handleData(peerId, data) {
+  if (!data || !data.type) return;
+
+  switch (data.type) {
+    case 'welcome':
+      state.myNick = data.nick;
+      state.guideNick = data.guideNick || t('guideLabel');
+      state.warnDistance = data.warnDistance || 100;
+      localStorage.setItem('touristNick', state.myNick);
+      updateStatusBadge('connected');
+      toast(t('joined') + state.myNick);
+      break;
+
+    case 'hello':
+      if (data.deviceId) state.touristDeviceIds[peerId] = data.deviceId;
+      if (data.nick) state.touristNicks[peerId] = data.nick;
+      if (data.profile) state.touristProfiles[peerId] = data.profile;
+      refreshTouristList();
+      break;
+
+    case 'position':
+      state.touristPositions[peerId] = { lat: data.lat, lng: data.lng, ts: Date.now() };
+      if (state.role === 'guide') {
+        updateTouristMarker(peerId, data.lat, data.lng);
+        checkTouristDistance(peerId);
+      }
+      break;
+
+    case 'guide-position':
+      state.guidePosition = { lat: data.lat, lng: data.lng, ts: Date.now() };
+      updateGuideMarker(data.lat, data.lng);
+      updateDistanceToGuide();
+      break;
+
+    case 'profile':
+      state.touristProfiles[peerId] = data.profile;
+      refreshTouristList();
+      break;
+
+    case 'chat':
+      const senderNick = state.role === 'guide'
+        ? (state.touristNicks[peerId] || t('touristLabel'))
+        : (state.guideNick || t('guideLabel'));
+      addChatMessage(data.text, senderNick, false, peerId);
+      if (!document.getElementById('chatSheet').classList.contains('active')) {
+        alert(t('newMessage') + senderNick + ': ' + data.text);
+      }
+      break;
+
+    case 'warn-distance':
+      state.warnDistance = data.distance;
+      updateDistanceToGuide();
+      break;
+  }
+}
+
+/* ============================================================
+   KONUM
+============================================================ */
+function startLocationTracking() {
+  if (!navigator.geolocation) { toast('Geolocation not supported'); return; }
+  if (state.positionWatchId !== null) {
+    try { navigator.geolocation.clearWatch(state.positionWatchId); } catch(e) {}
+  }
+
+  state.positionWatchId = navigator.geolocation.watchPosition(
+    (pos) => {
+      state.myPosition = { lat: pos.coords.latitude, lng: pos.coords.longitude, ts: Date.now() };
+      if (state.map) {
+        updateMyMarker(state.myPosition.lat, state.myPosition.lng);
+        if (!state.mapCenteredOnce) {
+          state.map.flyTo([state.myPosition.lat, state.myPosition.lng], 16, { duration: 1 });
+          state.mapCenteredOnce = true;
+        }
+      }
+      // Rehber: tüm turistlerin mesafesini kontrol et
+      if (state.role === 'guide') checkAllTouristDistances();
+    },
+    (err) => {
+      console.warn('Geolocation error', err);
+      toast(t('locationDenied'), 4000);
+    },
+    { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+  );
+
+  if (state.positionSendInterval) clearInterval(state.positionSendInterval);
+  state.positionSendInterval = setInterval(sendMyPosition, 30000);
+  setTimeout(sendMyPosition, 3000);
+}
+
+function sendMyPosition() {
+  if (!state.myPosition) return;
+  const pos = {
+    type: state.role === 'guide' ? 'guide-position' : 'position',
+    lat: state.myPosition.lat,
+    lng: state.myPosition.lng
+  };
+  Object.values(state.connections).forEach(conn => {
+    if (conn && conn.open) { try { conn.send(pos); } catch(e) {} }
+  });
+}
+
+/* ============================================================
+   HARİTA
+============================================================ */
+function initMap() {
+  if (state.map) return;
+  state.map = L.map('map').setView([41.0082, 28.9784], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap', maxZoom: 19
+  }).addTo(state.map);
+}
+
+function makeIcon(emoji, bg) {
+  return L.divIcon({
+    html: `<div style="background:${bg}; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:20px; box-shadow:0 2px 8px rgba(0,0,0,0.3); border:2px solid #fff;">${emoji}</div>`,
+    className: '', iconSize: [36, 36], iconAnchor: [18, 18]
+  });
+}
+
+function updateMyMarker(lat, lng) {
+  const icon = state.role === 'guide' ? makeIcon('🧭', '#1e3a8a') : makeIcon('🧳', '#16a34a');
+  if (state.myMarker) {
+    state.myMarker.setLatLng([lat, lng]);
+  } else {
+    state.myMarker = L.marker([lat, lng], { icon })
+      .addTo(state.map)
+      .bindPopup(state.role === 'guide' ? t('guideLabel') + ' (' + t('you') + ')' : t('you'));
+  }
+}
+
+function updateGuideMarker(lat, lng) {
+  const icon = makeIcon('🧭', '#1e3a8a');
+  if (state.markers['guide']) {
+    state.markers['guide'].setLatLng([lat, lng]);
+  } else {
+    state.markers['guide'] = L.marker([lat, lng], { icon })
+      .addTo(state.map)
+      .bindPopup(t('guideLabel'));
+    if (state.role === 'tourist' && !state.mapCenteredOnce) {
+      state.map.flyTo([lat, lng], 16, { duration: 1 });
+      state.mapCenteredOnce = true;
+    }
+  }
+}
+
+function addTouristMarker(peerId, nick) {
+  if (state.markers[peerId]) return;
+  const icon = makeIcon('🧳', '#16a34a');
+  const m = L.marker([0, 0], { icon, opacity: 0 }).addTo(state.map).bindPopup(nick);
+  state.markers[peerId] = m;
+}
+
+function updateTouristMarker(peerId, lat, lng) {
+  if (!state.markers[peerId]) addTouristMarker(peerId, state.touristNicks[peerId] || t('touristLabel'));
+  const m = state.markers[peerId];
+  if (m) { m.setLatLng([lat, lng]); m.setOpacity(1); }
+}
+
+/* ============================================================
+   MESAFE / UYARI
+============================================================ */
+function updateDistanceToGuide() {
+  if (state.role !== 'tourist') return;
+  if (!state.myPosition || !state.guidePosition) return;
+
+  const d = haversine(
+    state.myPosition.lat, state.myPosition.lng,
+    state.guidePosition.lat, state.guidePosition.lng
+  );
+  document.getElementById('distanceValue').textContent = formatDistance(d);
+
+  const distBox = document.getElementById('distanceBox');
+  const alertBanner = document.getElementById('alertBanner');
+
+  if (d > state.warnDistance) {
+    distBox.classList.add('alert');
+    alertBanner.textContent = '⚠️ ' + t('alertFar') + ' (' + formatDistance(d) + ')';
+    alertBanner.classList.add('show');
+    if (!state.alertActive) {
+      state.alertActive = true;
+      beep();
+      state.alertInterval = setInterval(() => beep(), 5000);
+    }
+  } else {
+    distBox.classList.remove('alert');
+    alertBanner.classList.remove('show');
+    if (state.alertActive) {
+      state.alertActive = false;
+      if (state.alertInterval) { clearInterval(state.alertInterval); state.alertInterval = null; }
+    }
+  }
+}
+
+function checkTouristDistance(peerId) {
+  if (state.role !== 'guide') return;
+  if (!state.myPosition) return;
+  const tPos = state.touristPositions[peerId];
+  if (!tPos) return;
+  const d = haversine(state.myPosition.lat, state.myPosition.lng, tPos.lat, tPos.lng);
+  if (d > state.warnDistance) {
+    const nick = state.touristNicks[peerId] || t('touristLabel');
+    const alertBanner = document.getElementById('alertBanner');
+    alertBanner.textContent = '⚠️ ' + t('alertTouristFar') + nick + ' (' + formatDistance(d) + ')';
+    alertBanner.classList.add('show');
+    beep();
+    setTimeout(() => {
+      if (alertBanner.textContent.includes(nick)) alertBanner.classList.remove('show');
+    }, 8000);
+  }
+}
+
+function checkAllTouristDistances() {
+  if (state.role !== 'guide' || !state.myPosition) return;
+  Object.keys(state.touristPositions).forEach(peerId => {
+    const tPos = state.touristPositions[peerId];
+    if (!tPos) return;
+    const d = haversine(state.myPosition.lat, state.myPosition.lng, tPos.lat, tPos.lng);
+    if (d > state.warnDistance) {
+      const nick = state.touristNicks[peerId] || t('touristLabel');
+      const alertBanner = document.getElementById('alertBanner');
+      alertBanner.textContent = '⚠️ ' + t('alertTouristFar') + nick + ' (' + formatDistance(d) + ')';
+      alertBanner.classList.add('show');
+      beep();
+      setTimeout(() => {
+        if (alertBanner.textContent.includes(nick)) alertBanner.classList.remove('show');
+      }, 8000);
+    }
+  });
+}
+
+/* ============================================================
+   DURUM
+============================================================ */
+function updateStatusBadge(status) {
+  const el = document.getElementById('statusBadge');
+  if (!el) return;
+  el.className = 'status-badge ' + status;
+  el.textContent = '● ' + t(status === 'connected' ? 'connected' : status === 'waiting' ? 'waiting' : 'disconnected');
+}
+
+/* ============================================================
+   TURİST LİSTESİ (REHBER)
+============================================================ */
+function refreshTouristList() {
+  if (state.role !== 'guide') return;
+  const body = document.getElementById('touristListBody');
+  if (!body) return;
+  const peers = Object.keys(state.connections);
+  if (peers.length === 0) {
+    body.innerHTML = `<p style="color:#64748b; text-align:center;">${t('noTourists')}</p>`;
+    return;
+  }
+  body.innerHTML = peers.map(peerId => {
+    const nick = state.touristNicks[peerId] || t('touristLabel');
+    const pos = state.touristPositions[peerId];
+    let distText = '--';
+    if (pos && state.myPosition) {
+      const d = haversine(state.myPosition.lat, state.myPosition.lng, pos.lat, pos.lng);
+      distText = formatDistance(d);
+    }
+    return `<div class="tourist-item" onclick="showTouristDetail('${peerId}')">
+      <div><div class="nick">🧳 ${nick}</div></div>
+      <div class="dist">${distText}</div>
+    </div>`;
+  }).join('');
+}
+
+function openTouristList() { refreshTouristList(); document.getElementById('touristSheet').classList.add('active'); }
+function closeTouristList() { document.getElementById('touristSheet').classList.remove('active'); }
+
+function showTouristDetail(peerId) {
+  const nick = state.touristNicks[peerId] || t('touristLabel');
+  const prof = state.touristProfiles[peerId] || {};
+  document.getElementById('touristDetailTitle').textContent = nick;
+  document.getElementById('detailFirstName').textContent = prof.firstName || '-';
+  document.getElementById('detailLastName').textContent = prof.lastName || '-';
+  document.getElementById('detailPhone').textContent = prof.phone || '-';
+  state._selectedTouristPeerId = peerId;
+  document.getElementById('touristDetailSheet').classList.add('active');
+}
+
+function closeTouristDetail() { document.getElementById('touristDetailSheet').classList.remove('active'); }
+function chatWithTourist() { closeTouristDetail(); openChat(); }
+
+/* ============================================================
+   SOHBET
+============================================================ */
+function openChat() {
+  document.getElementById('chatSheet').classList.add('active');
+  renderChatMessages();
+}
+function closeChat() { document.getElementById('chatSheet').classList.remove('active'); }
+
+function sendChat() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  const msg = { type: 'chat', text };
+  if (state.role === 'tourist') {
+    const conn = state.connections[state.guidePeerId];
+    if (conn && conn.open) { try { conn.send(msg); } catch(e) {} }
+    addChatMessage(text, state.myNick, true, 'guide');
+  } else {
+    Object.values(state.connections).forEach(conn => {
+      if (conn && conn.open) { try { conn.send(msg); } catch(e) {} }
+    });
+    addChatMessage(text, t('guideLabel'), true, 'all');
+  }
+  input.value = '';
+}
+
+function addChatMessage(text, senderNick, isMine, peerId) {
+  state.chatHistory.push({ text, senderNick, isMine, ts: Date.now() });
+  if (state.chatHistory.length > 200) state.chatHistory.shift();
+  renderChatMessages();
+}
+
+function renderChatMessages() {
+  const container = document.getElementById('chatMessages');
+  if (!container) return;
+  container.innerHTML = state.chatHistory.map(m => `
+    <div class="chat-msg ${m.isMine ? 'mine' : 'theirs'}">
+      <span class="sender">${m.isMine ? t('you') : escapeHtml(m.senderNick)}</span>${escapeHtml(m.text)}
+    </div>
+  `).join('');
+  container.scrollTop = container.scrollHeight;
+}
+
+function escapeHtml(str) { const d = document.createElement('div'); d.textContent = str; return d.innerHTML; }
+
+/* ============================================================
+   PROFİL
+============================================================ */
+function getMyProfile() {
+  try { return JSON.parse(localStorage.getItem('touristProfile') || '{}'); } catch(e) { return {}; }
+}
+
+function openProfile() {
+  const p = getMyProfile();
+  document.getElementById('profFirstName').value = p.firstName || '';
+  document.getElementById('profLastName').value = p.lastName || '';
+  document.getElementById('profPhone').value = p.phone || '';
+  document.getElementById('profileSheet').classList.add('active');
+}
+function closeProfile() { document.getElementById('profileSheet').classList.remove('active'); }
+
+function saveProfile() {
+  const prof = {
+    firstName: document.getElementById('profFirstName').value.trim(),
+    lastName: document.getElementById('profLastName').value.trim(),
+    phone: document.getElementById('profPhone').value.trim()
+  };
+  localStorage.setItem('touristProfile', JSON.stringify(prof));
+  if (state.role === 'tourist') {
+    const conn = state.connections[state.guidePeerId];
+    if (conn && conn.open) { try { conn.send({ type: 'profile', profile: prof }); } catch(e) {} }
+  }
+  toast(t('profileSaved'));
+  closeProfile();
+}
+
+/* ============================================================
+   UYARI AYARLARI
+============================================================ */
+function openWarnSettings() {
+  document.getElementById('warnDistanceInput').value = state.warnDistance;
+  document.getElementById('warnSheet').classList.add('active');
+}
+function closeWarnSettings() { document.getElementById('warnSheet').classList.remove('active'); }
+
+function saveWarnDistance() {
+  const val = parseInt(document.getElementById('warnDistanceInput').value);
+  if (isNaN(val) || val < 10) { toast('Min 10 meters'); return; }
+  state.warnDistance = val;
+  localStorage.setItem('warnDistance', val);
+  Object.values(state.connections).forEach(conn => {
+    if (conn && conn.open) { try { conn.send({ type: 'warn-distance', distance: val }); } catch(e) {} }
+  });
+  toast(t('warnSaved'));
+  closeWarnSettings();
+}
+
+/* ============================================================
+   QR MODAL
+============================================================ */
+function openQrModal() {
+  const c = document.getElementById('qr-modal-container');
+  c.innerHTML = '';
+  new QRCode(c, { text: state.roomCode, width: 220, height: 220, colorDark: '#1e3a8a', colorLight: '#ffffff' });
+  document.getElementById('qrModalCode').textContent = state.roomCode;
+  document.getElementById('qrModal').classList.add('active');
+}
+function closeQrModal() { document.getElementById('qrModal').classList.remove('active'); }
+
+/* ============================================================
+   QR TARAYICI
+============================================================ */
+async function openQrScanner() {
+  const reader = document.getElementById('qr-reader');
+  reader.style.display = 'block';
+  if (state._scanSession) {
+    try { await state._scanSession.clear(); } catch(e) {}
+    state._scanSession = null;
+  }
+  state._scanSession = new Html5Qrcode("qr-reader");
+  try {
+    await state._scanSession.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 250 } },
+      async (decodedText) => {
+        const code = decodedText.trim();
+        if (/^\d{4}$/.test(code)) {
+          try { await state._scanSession.stop(); } catch(e) {}
+          state._scanSession = null;
+          reader.style.display = 'none';
+          document.getElementById('joinCodeInput').value = code;
+          joinWithCode();
+        }
+      },
+      () => {}
+    );
+  } catch (err) {
+    console.error('QR start error', err);
+    toast(t('cameraError') + err);
+    reader.style.display = 'none';
+    state._scanSession = null;
+  }
+}
+
+/* ============================================================
+   TEMİZLİK
+============================================================ */
+function cleanup() {
+  if (state.peer) { try { state.peer.destroy(); } catch(e) {} }
+  if (state.positionWatchId !== null) {
+    try { navigator.geolocation.clearWatch(state.positionWatchId); } catch(e) {}
+  }
+  if (state.positionSendInterval) clearInterval(state.positionSendInterval);
+  if (state.alertInterval) clearInterval(state.alertInterval);
+  if (state.reconnectTimer) clearInterval(state.reconnectTimer);
+}
+window.addEventListener('beforeunload', cleanup);
+
+/* ============================================================
+   SERVICE WORKER
+============================================================ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .then(r => console.log('SW registered', r.scope))
+      .catch(e => console.warn('SW error', e));
+  });
+}
+
+/* ============================================================
+   BAŞLANGIÇ
+============================================================ */
+window.addEventListener('DOMContentLoaded', () => {
+  applyTranslations();
+
+  const savedRole = localStorage.getItem('role');
+  if (savedRole === 'guide') {
+    const savedCode = localStorage.getItem('roomCode');
+    if (savedCode) {
+      state.role = 'guide';
+      state.roomCode = savedCode;
+      state.myPeerId = 'guide-' + savedCode;
+      state.myNick = t('guideLabel');
+      try { state.audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {}
+      showScreen('screen-map');
+      document.getElementById('roomCodeTop').textContent = savedCode;
+      document.getElementById('btnTourists').style.display = 'flex';
+      document.getElementById('btnWarn').style.display = 'flex';
+      startGuidePeer();
+      initMap();
+      startLocationTracking();
+      const savedWarn = localStorage.getItem('warnDistance');
+      if (savedWarn) state.warnDistance = parseInt(savedWarn);
+    }
+  }
+});
+</script>
+</body>
+</html>
